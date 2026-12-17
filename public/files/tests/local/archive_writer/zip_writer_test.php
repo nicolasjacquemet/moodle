@@ -156,4 +156,46 @@ final class zip_writer_test extends advanced_testcase {
         $this->assertEquals($storedfile->get_content(), $zip->getFromName($pathtofileinzip));
     }
 
+    /**
+     * An unavailable stored file is skipped and subsequent files are still archived.
+     */
+    public function test_add_file_from_stored_file_skips_missing_content(): void {
+        $this->resetAfterTest(true);
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $assign = $this->getDataGenerator()->create_module('assign', ['course' => $course->id]);
+
+        // Add files to the intro.
+        $filerecord = [
+            'contextid' => context_module::instance($assign->cmid)->id,
+            'component' => 'mod_assign',
+            'filearea'  => 'intro',
+            'itemid'    => 0,
+            'filepath'  => '/',
+        ];
+        $fs = get_file_storage();
+        $before = $fs->create_file_from_string($filerecord + ['filename' => 'before.txt'], 'Before the missing file');
+        $missing = $fs->create_file_from_string($filerecord + ['filename' => 'missing.txt'], 'Missing ZIP test content');
+        $after = $fs->create_file_from_string($filerecord + ['filename' => 'after.txt'], 'After the missing file');
+
+        // Remove the content from the test file pool while keeping its database record.
+        $path = $fs->get_file_system()->get_local_path_from_storedfile($missing);
+        $this->assertTrue(unlink($path));
+
+        $zipwriter = archive_writer::get_file_writer('test.zip', archive_writer::ZIP_WRITER);
+        foreach ([$before, $missing, $after] as $file) {
+            $pathtofileinzip = $file->get_filepath() . $file->get_filename();
+            $zipwriter->add_file_from_stored_file($pathtofileinzip, $file);
+        }
+        $zipwriter->finish();
+
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($zipwriter->get_path_to_zip(), ZipArchive::CHECKCONS));
+        $this->assertSame(2, $zip->numFiles);
+        $this->assertSame('Before the missing file', $zip->getFromName('before.txt'));
+        $this->assertSame('After the missing file', $zip->getFromName('after.txt'));
+        $zip->close();
+    }
+
 }
