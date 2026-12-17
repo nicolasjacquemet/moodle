@@ -110,7 +110,12 @@ class zip_writer extends archive_writer implements file_writer_interface, stream
     public function add_file_from_stored_file(string $name, \stored_file $file): void {
         $datetime = new \DateTime();
         $datetime->setTimestamp($file->get_timemodified());
-        $filehandle = $file->get_content_file_handle();
+        // Skip unavailable files without sending PHP warnings into the archive stream.
+        $filehandle = @$file->get_content_file_handle();
+        if (!is_resource($filehandle)) {
+            return;
+        }
+
         $this->archive->addFileFromStream(
             fileName: $this->sanitise_filepath($name),
             stream: $filehandle,
